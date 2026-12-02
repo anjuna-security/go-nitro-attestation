@@ -1,6 +1,6 @@
 module github.com/anjuna-security/go-nitro-attestation
 
-go 1.18
+go 1.25.11
 
 require (
 	github.com/fxamacker/cbor/v2 v2.6.0

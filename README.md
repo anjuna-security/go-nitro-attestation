@@ -28,7 +28,21 @@ Below you will find a high-level overview of how to use this module.
 When running your application inside an Anjuna Nitro Enclave, there will be an internal endpoint available to the Enclave.
 This endpoint can be used by your application to fetch a new Signed AWS Nitro Attestation Report.
 
-The endpoint is available at `http://localhost:50123` and the API is available at the path `/api/v1/attestation/report`.
+The endpoint is an HTTP API on the Unix domain socket `/anjuna-attestation.sock`, at the path `/api/v1/attestation/report`.
+For example, with curl:
+
+```bash
+curl --unix-socket /anjuna-attestation.sock "http://localhost/api/v1/attestation/report?nonce=${nonce}" -o report.bin
+```
+
+Enclaves built with an Anjuna Nitro Runtime older than 1.62 serve the API over TCP instead, at `http://localhost:50123`.
+The `attester` package uses the socket when it exists, and that address otherwise.
+
+> **Do not expose the endpoint outside the enclave.**
+> Whoever can reach it can get an attestation document signed for this enclave that holds a public key, user data and nonce of their choosing.
+> A relying party would then trust that key as the enclave's.
+> Do not proxy or forward it, e.g. from a reverse proxy, a sidecar or an HTTP handler in your application.
+
 The API accepts a `GET` request with three optional base64 URL encoded parameters, each supporting up to 1024 bytes (after decoding):
 
 * `publicKey` for supplying a public key which is included in the attestation document.
