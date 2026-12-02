@@ -1,24 +1,52 @@
 package attester
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
+	"os"
 	"strings"
 )
 
+// baseURL is what requests to anjuna-attestation-service are sent to. Its host only fills the
+// Host header, as client's dialer decides where each request goes.
+const baseURL = "http://localhost"
+
 var (
-	address = "http://localhost:50123"
+	// socketPath is where anjuna-attestation-service listens inside the enclave.
+	socketPath = "/anjuna-attestation.sock"
+	// legacyAddress is where anjuna-attestation-service listens in enclaves built with an older
+	// Anjuna Nitro Runtime, which have no socket.
+	legacyAddress = "localhost:50123"
+	// client reaches anjuna-attestation-service over socketPath, or over legacyAddress when there
+	// is no socket.
+	client = &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				var dialer net.Dialer
+				if _, err := os.Stat(socketPath); errors.Is(err, fs.ErrNotExist) {
+					return dialer.DialContext(ctx, "tcp", legacyAddress)
+				}
+				return dialer.DialContext(ctx, "unix", socketPath)
+			},
+		},
+	}
 )
 
-// GetAttestationReport requests a signed attestation document from the local enclave HTTP endpoint.
+// GetAttestationReport requests a signed attestation document from anjuna-attestation-service
+// inside the enclave, over its socket at /anjuna-attestation.sock. Enclaves built with an older
+// Anjuna Nitro Runtime have no socket, so it reaches them at http://localhost:50123 instead.
 // Optional publicKey, userData, and nonce values can be included in the request.
 // Each input must not exceed [attestdoc.MAX_USER_DATA_SIZE_BYTES] (1024 bytes).
 // On success, the function returns an io.ReadCloser containing the raw report bytes.
 func GetAttestationReport(publicKey, userData, nonce []byte) (io.ReadCloser, error) {
-	url := address + "/api/v1/attestation/report"
+	url := baseURL + "/api/v1/attestation/report"
 
 	var params []string
 
@@ -38,7 +66,7 @@ func GetAttestationReport(publicKey, userData, nonce []byte) (io.ReadCloser, err
 		url += "?" + strings.Join(params, "&")
 	}
 
-	resp, err := http.Get(url)
+	resp, err := client.Get(url)
 	if err != nil {
 		return nil, failedToGetAttestationReport(err)
 	}
